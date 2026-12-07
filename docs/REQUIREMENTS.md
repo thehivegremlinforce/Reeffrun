@@ -1,0 +1,36 @@
+# Citizens of the Reef: requirements log
+
+Owner: Brian D'Souza. Started Mon 7 Dec 2026 (Melbourne time).
+Status: MVP in progress. Newest requests last.
+
+## Hard rules
+
+- Real Great Barrier Reef survey imagery and expert labels. Licence checked and credited. Do not invent condition figures.
+- Demo data is allowed only where it is labelled Demo in the UI.
+- Web app. Australian English. No em dashes.
+- Answers stay on the device for this MVP (`localStorage`). No secrets in the repo.
+
+## Requests
+
+1. Fast casual game that labels GBR photos and scores accuracy.
+2. Capture moment for a correct rare label, Reefdex, rarity from real frequencies. Captures only when the label is accurate.
+3. Live GBR map with real survey coordinates, heat, fog, and capture pins.
+4. Several people can share a leaderboard later. Nickname identity. This MVP stores progress on the device.
+5. Research export and an impact screen that uses real counts from this device.
+6. Mastery per class, practice, a certification test, and a profile chart.
+7. Streaks, goals, a return recap, quality over speed, and a stats view. No guilt copy and no timers.
+8. Community: profiles, mentor matching, and a simulated 15-minute chat. Demo people are labelled Demo.
+9. Reefs that need labels, using Seaview cover figures with a date and source. Spread play across regions.
+10. Points are the currency. Rank uses points earned. The store cannot buy rank.
+11. Simulated reward store and a research pledge. No payments or shipping.
+12. Multiple choice. Keys 1 to 4, plus Not sure.
+13. Accessibility basics: labels, contrast, focus, reduced motion, sound off by default.
+14. This file is the source of truth.
+15. Zoom the photo on the point, dim the surroundings, and mark the point with a ring and a plus. Full photo and zoom controls. A text description of where the point sits.
+16. Play starts immediately. Rounds are about 10 points. Short lines of copy. No timers.
+17. iPhone frame on a wide screen, full screen on a phone, installable web app. No Apple logos.
+18. iOS dark appearance: system font, large type, tab bar, grouped lists.
+19. Hackathon MVP: ship a working slice, then fill the other screens.
+20. Push the code to GitHub for another engineer. Skip a live Vercel deploy for now.
+21. Badges, including First Match, and tiered badges with a shape and a label, not colour alone.
+22. The four answers are coral growth forms: Branching, Plating, Mounding, and Other coral. Each has a shape icon. Expert Seaview codes map only when the label states the shape. Non-coral points are left out of this mode. Thin forms may repeat a real expert point marked Demo.

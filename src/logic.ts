@@ -128,6 +128,8 @@ export type Question = {
   options: QOption[];
   correctId: string | null;
   fine: boolean;
+  /** True when this card repeats a real expert point because that growth form is scarce. */
+  demo?: boolean;
 };
 
 export type Line = { label: string; value: string };
@@ -236,6 +238,37 @@ export const SHORT: Record<string, string> = {
   WATER: "Water",
   Other: "Other",
 };
+
+/** Player answers are these four growth forms. Expert codes map only when the label says the shape. */
+export const FORMS: { id: string; name: string; tip: string }[] = [
+  { id: "branching", name: "Branching", tip: "Branches like a tree or antler." },
+  { id: "plating", name: "Plating", tip: "Flat plates, tables or tiered sheets." },
+  { id: "mounding", name: "Mounding", tip: "A dome, boulder or massive mound." },
+  { id: "other-coral", name: "Other coral", tip: "Coral, but not a clear branch, plate or mound." },
+];
+
+export const FORM_OF: Record<string, string> = {
+  "ACR-BRA": "branching",
+  "ACR-HIP": "branching",
+  "POR-BRA": "branching",
+  "ACR-PE": "plating",
+  "ACR-TCD": "plating",
+  "FAV-MUS": "mounding",
+  "POR-MASS": "mounding",
+  "ACR-OTH": "other-coral",
+  "OTH-HC": "other-coral",
+  POCI: "other-coral",
+  "POR-ENC": "other-coral",
+};
+
+export function formOf(taxonId: string | null | undefined) {
+  if (!taxonId) return null;
+  return FORM_OF[taxonId] || null;
+}
+
+export function formById(id: string | null | undefined) {
+  return FORMS.find((f) => f.id === id) || null;
+}
 
 export const REGION_LABEL: Record<string, string> = {
   "far-northern": "Far Northern",
@@ -500,63 +533,27 @@ function optionBroad(m: Manifest, id: string): QOption {
   return { id, name: b?.name || id, crop: b?.crop || "", broad: id };
 }
 
-function toQuestion(p: Point, m: Manifest, s: Save, rng: () => number): Question {
-  const taxa = taxonMap(m);
-  const broads = broadMap(m);
-  const taxon = p.taxonId ? taxa[p.taxonId] : null;
-  if (taxon) {
-    const stat = s.byClass[taxon.broad] || { ok: 0, n: 0 };
-    const level = mastery(stat.ok, stat.n);
-    const siblings = m.taxa.filter((t) => t.broad === taxon.broad);
-    if (level !== "Novice" && siblings.length >= 4) {
-      const rest = shuffle(siblings.filter((t) => t.id !== taxon.id), rng).slice(0, 3);
-      const options = shuffle([taxon, ...rest], rng).map((t) => ({
-        id: t.id,
-        name: SHORT[t.id] || t.name,
-        crop: broads[t.broad]?.crop || "",
-        broad: t.broad,
-      }));
-      return { point: p, options, correctId: taxon.id, fine: true };
-    }
-  }
-  if (p.gold && taxon) {
-    const correct = taxon.broad;
-    const confused = Object.entries(s.confusion)
-      .filter(([k]) => k.endsWith(">" + correct))
-      .sort((a, b) => b[1] - a[1])
-      .map(([k]) => k.split(">")[0]);
-    const distract: string[] = [];
-    for (const c of confused) if (c !== correct && broads[c] && !distract.includes(c)) distract.push(c);
-    for (const id of shuffle(m.broads.map((b) => b.id).filter((id) => id !== correct), rng)) {
-      if (!distract.includes(id)) distract.push(id);
-      if (distract.length >= 3) break;
-    }
-    const options = shuffle([correct, ...distract.slice(0, 3)], rng).map((id) => optionBroad(m, id));
-    return { point: p, options, correctId: correct, fine: false };
-  }
-  const prefer = [p.demoClass, "hard", "matrix", "soft", "macro", "cca", "sand", "other"].filter(
-    (id): id is string => !!id && !!broads[id],
+function formOptions(rng: () => number): QOption[] {
+  return shuffle(
+    FORMS.map((f) => ({ id: f.id, name: f.name, crop: "", broad: f.id })),
+    rng,
   );
-  const uniq: string[] = [];
-  for (const id of prefer) if (!uniq.includes(id)) uniq.push(id);
-  const four = shuffle(uniq.slice(0, 4), rng);
-  return { point: p, options: four.map((id) => optionBroad(m, id)), correctId: null, fine: false };
+}
+
+function toQuestion(p: Point, rng: () => number, demo = false): Question {
+  return { point: p, options: formOptions(rng), correctId: formOf(p.taxonId), fine: false, demo };
 }
 
 export function buildRound(m: Manifest, s0: Save, opts: { mode: Mode; siteId?: string }): Question[] {
   const s = rollWeek(s0);
   const count = opts.mode === "cert" ? 8 : 10;
   const rng = opts.mode === "daily" ? mulberry32(hash(melbourneDay() + (opts.siteId || ""))) : Math.random;
-  let pool = m.points.filter((p) => !opts.siteId || p.siteId === opts.siteId);
-  if (opts.mode === "practice" || opts.mode === "cert" || opts.mode === "daily") pool = pool.filter((p) => p.gold);
-  const gold = pool.filter((p) => p.gold);
-  const blank = pool.filter((p) => !p.gold);
+  let pool = m.points.filter((p) => (!opts.siteId || p.siteId === opts.siteId) && p.gold && !!formOf(p.taxonId));
+  const gold = pool;
   const siteRegion = Object.fromEntries(m.sites.map((site) => [site.id, site.region]));
-  const taxa = taxonMap(m);
   const missed = topMissed(s);
   const used = new Set<string>();
   const picked: Point[] = [];
-  const wantBlank = opts.mode === "play" || opts.mode === "site" ? Math.min(3, blank.length) : 0;
   const regions = ["far-northern", "northern", "central", "southern"].filter((r) =>
     gold.some((p) => siteRegion[p.siteId] === r),
   );
@@ -564,7 +561,7 @@ export function buildRound(m: Manifest, s0: Save, opts: { mode: Mode; siteId?: s
     const n = s.votes.filter((v) => v.region === r && v.mode !== "practice").length;
     return 1 / (1 + n);
   };
-  while (picked.length < count - wantBlank && used.size < gold.length) {
+  while (picked.length < count && used.size < gold.length) {
     let region = regions[0];
     if (!opts.siteId && regions.length) {
       const weights = regions.map(regionWeight);
@@ -583,7 +580,7 @@ export function buildRound(m: Manifest, s0: Save, opts: { mode: Mode; siteId?: s
     if (!candidates.length) candidates = gold.filter((p) => !used.has(p.id));
     if (!candidates.length) break;
     if (missed && rng() < 0.55) {
-      const biased = candidates.filter((p) => broadOf(p, taxa) === missed);
+      const biased = candidates.filter((p) => formOf(p.taxonId) === missed);
       if (biased.length) candidates = biased;
     }
     // Prefer under-labelled sites.
@@ -593,12 +590,22 @@ export function buildRound(m: Manifest, s0: Save, opts: { mode: Mode; siteId?: s
     used.add(choice.id);
     picked.push(choice);
   }
-  for (const b of shuffle(blank, rng)) {
-    if (picked.length >= count) break;
-    if (used.has(b.id)) continue;
-    picked.push(b);
+  const questions = shuffle(picked, rng).map((p) => toQuestion(p, rng));
+  // If a growth form is missing from the round, repeat a real expert point and mark it Demo.
+  for (const form of FORMS) {
+    if (questions.some((q) => q.correctId === form.id)) continue;
+    const sample = m.points.find((p) => formOf(p.taxonId) === form.id);
+    if (!sample) continue;
+    questions.push(toQuestion(sample, rng, true));
   }
-  return shuffle(picked, rng).map((p) => toQuestion(p, m, s, rng));
+  while (questions.length > count) {
+    const idx = questions.findIndex(
+      (q) => !q.demo && questions.filter((x) => x.correctId === q.correctId).length > 1,
+    );
+    if (idx < 0) break;
+    questions.splice(idx, 1);
+  }
+  return questions.slice(0, count);
 }
 
 function addPoints(s: Save, amount: number, reason: string, siteId?: string): Save {
@@ -636,7 +643,7 @@ function badgeCatalog(s: Save, m: Manifest): BadgeInfo[] {
     { id: "consensus", name: "Consensus hits", value: s.consensusHits, marks: [1, 3, 8, 20] },
     { id: "chats", name: "Mentor chats", value: s.chatsOpened.length, marks: [1, 2, 4, 8] },
   ];
-  for (const b of m.broads) {
+  for (const b of FORMS) {
     tracks.push({
       id: "class-" + b.id,
       name: b.name,
@@ -705,7 +712,7 @@ export function tracks(s: Save, m: Manifest): TrackView[] {
     { id: "help", name: "Sites that needed help", value: s.helped.length, marks: [1, 2, 4, 8] },
     { id: "consensus", name: "Consensus hits", value: s.consensusHits, marks: [1, 3, 8, 20] },
     { id: "chats", name: "Mentor chats", value: s.chatsOpened.length, marks: [1, 2, 4, 8] },
-    ...m.broads.map((b) => ({ id: "class-" + b.id, name: b.name, value: s.byClass[b.id]?.ok || 0, marks: [4, 10, 20, 40] })),
+    ...FORMS.map((b) => ({ id: "class-" + b.id, name: b.name, value: s.byClass[b.id]?.ok || 0, marks: [4, 10, 20, 40] })),
   ];
   return defs.map((d) => {
     let idx = -1;
@@ -792,13 +799,15 @@ export function applyAnswer(s0: Save, m: Manifest, q: Question, choice: string, 
   s = day.save;
   streakNote = day.note;
 
-  if (scored && gold && correct && taxon && (taxon.tier !== "common" || !s.caught[taxon.id])) {
-    const first = !s.caught[taxon.id];
+  const formId = formOf(taxon?.id);
+  const form = formById(formId);
+  if (scored && gold && correct && form && taxon && (taxon.tier !== "common" || !s.caught[form.id])) {
+    const first = !s.caught[form.id];
     capture = {
-      taxonId: taxon.id,
-      name: taxon.name,
+      taxonId: form.id,
+      name: form.name,
       tier: taxon.tier,
-      more: taxon.more,
+      more: `Expert label: ${taxon.name}. ${taxon.more}`,
       share: taxon.share,
       count: taxon.count,
       site: siteLabel(site),
@@ -811,14 +820,10 @@ export function applyAnswer(s0: Save, m: Manifest, q: Question, choice: string, 
     };
   }
 
-  const broadId = taxon?.broad || choice;
   const byClass = { ...s.byClass };
-  if ((scored || mode === "cert") && gold && !unsure && broads[broadId]) {
-    const cur = byClass[broadId] || { ok: 0, n: 0 };
-    byClass[broadId] = { ok: cur.ok + (correct ? 1 : 0), n: cur.n + 1 };
-  } else if (taxon && (scored || mode === "cert") && gold && !unsure) {
-    const cur = byClass[taxon.broad] || { ok: 0, n: 0 };
-    byClass[taxon.broad] = { ok: cur.ok + (correct ? 1 : 0), n: cur.n + 1 };
+  if ((scored || mode === "cert") && gold && !unsure && form) {
+    const cur = byClass[form.id] || { ok: 0, n: 0 };
+    byClass[form.id] = { ok: cur.ok + (correct ? 1 : 0), n: cur.n + 1 };
   }
 
   const confusion = { ...s.confusion };
@@ -828,7 +833,12 @@ export function applyAnswer(s0: Save, m: Manifest, q: Question, choice: string, 
   }
 
   const caught = { ...s.caught };
-  if (capture && taxon) caught[taxon.id] = { at: Date.now(), pointId: q.point.id, tier: taxon.tier };
+  if (capture && form && taxon) {
+    const prev = caught[form.id];
+    if (!prev || TIER_RANK[taxon.tier] >= TIER_RANK[prev.tier]) {
+      caught[form.id] = { at: Date.now(), pointId: q.point.id, tier: taxon.tier };
+    }
+  }
 
   const explored = s.explored.includes(site.id) ? s.explored : [...s.explored, site.id];
   const mult = siteMultiplier(s, site);
@@ -868,10 +878,10 @@ export function applyAnswer(s0: Save, m: Manifest, q: Question, choice: string, 
   };
   if (scored && points) next = addPoints(next, points, "label", site.id);
 
-  if (taxon && byClass[taxon.broad]) {
-    const level = mastery(byClass[taxon.broad].ok, byClass[taxon.broad].n);
-    if (level === "Expert" && !next.expertPaid.includes(taxon.broad)) {
-      next = addPoints({ ...next, expertPaid: [...next.expertPaid, taxon.broad] }, 40, "mastery");
+  if (form && byClass[form.id]) {
+    const level = mastery(byClass[form.id].ok, byClass[form.id].n);
+    if (level === "Expert" && !next.expertPaid.includes(form.id)) {
+      next = addPoints({ ...next, expertPaid: [...next.expertPaid, form.id] }, 40, "mastery");
       lines.push({ label: "Expert bonus", value: "+40" });
       points += 40;
     }
@@ -879,10 +889,8 @@ export function applyAnswer(s0: Save, m: Manifest, q: Question, choice: string, 
 
   const beforeSeen = s0;
   const newBadges = freshBadges(beforeSeen, next, m);
-  const actual = q.correctId
-    ? taxa[q.correctId]?.name || broads[q.correctId]?.name || SHORT[q.correctId] || q.correctId
-    : "No expert label";
-  const tipBroad = taxon ? broads[taxon.broad] : broads[q.point.demoClass || "hard"];
+  const actual = formById(q.correctId)?.name || "No expert label";
+  const tipForm = formById(q.correctId) || form;
   lines.push({ label: "Total", value: `${points >= 0 ? "+" : ""}${points}` });
 
   return {
@@ -891,8 +899,8 @@ export function applyAnswer(s0: Save, m: Manifest, q: Question, choice: string, 
     lines,
     correct,
     gold,
-    tip: tipBroad?.tip || "Look at the texture inside the ring.",
-    more: taxon?.more || tipBroad?.more || "",
+    tip: tipForm?.tip || "Look at the shape inside the ring.",
+    more: taxon ? `Expert label: ${taxon.name}. ${taxon.more}` : "",
     actualName: actual,
     capture: scored ? capture : null,
     consensus,
@@ -985,7 +993,7 @@ export function topConfusion(s: Save, m: Manifest) {
   let best: { chosen: string; actual: string; n: number } | null = null;
   const taxa = taxonMap(m);
   const broads = broadMap(m);
-  const name = (id: string) => taxa[id]?.name || broads[id]?.name || SHORT[id] || id;
+  const name = (id: string) => formById(id)?.name || taxa[id]?.name || broads[id]?.name || SHORT[id] || id;
   const crop = (id: string) => broads[id]?.crop || (taxa[id] ? broads[taxa[id].broad]?.crop : "") || "";
   for (const [key, n] of Object.entries(s.confusion)) {
     const [chosen, actual] = key.split(">");
@@ -998,10 +1006,10 @@ export function topConfusion(s: Save, m: Manifest) {
   return { ...best, chosenCrop: crop(chosenId), actualCrop: crop(actualId) };
 }
 
-export function weakestBroad(s: Save, m: Manifest) {
-  let weak = m.broads[0];
+export function weakestBroad(s: Save, _m: Manifest) {
+  let weak = FORMS[0];
   let score = 1;
-  for (const b of m.broads) {
+  for (const b of FORMS) {
     const st = s.byClass[b.id];
     if (!st || st.n < 2) continue;
     const acc = st.ok / st.n;
@@ -1013,11 +1021,11 @@ export function weakestBroad(s: Save, m: Manifest) {
   return weak;
 }
 
-export function rarestCatch(s: Save, m: Manifest) {
+export function rarestCatch(s: Save, _m: Manifest) {
   let best: { name: string; tier: Tier } | null = null;
-  const taxa = taxonMap(m);
   for (const [id, c] of Object.entries(s.caught)) {
-    if (!best || TIER_RANK[c.tier] > TIER_RANK[best.tier]) best = { name: taxa[id]?.name || id, tier: c.tier };
+    const name = formById(id)?.name || id;
+    if (!best || TIER_RANK[c.tier] > TIER_RANK[best.tier]) best = { name, tier: c.tier };
   }
   return best;
 }

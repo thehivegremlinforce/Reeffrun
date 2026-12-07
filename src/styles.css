@@ -118,8 +118,10 @@ img { max-width: 100%; }
 .content {
   flex: 1;
   min-height: 0;
-  overflow: auto;
+  overflow: hidden;
   padding-top: env(safe-area-inset-top);
+  display: flex;
+  flex-direction: column;
 }
 
 .tabs {
@@ -146,7 +148,7 @@ img { max-width: 100%; }
 .tabs button[aria-current="page"] { color: var(--tint); }
 .tabs svg { width: 22px; height: 22px; }
 
-.play { min-height: 100%; display: flex; flex-direction: column; }
+.play { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .topbar {
   display: flex;
   justify-content: space-between;
@@ -167,7 +169,7 @@ img { max-width: 100%; }
 .dots i.on { background: var(--tint); }
 .dots i.done { background: var(--ok); }
 
-.viewer { position: relative; flex: 1; min-height: 220px; overflow: hidden; background: #000; touch-action: none; }
+.viewer { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; background: #000; touch-action: none; }
 .viewer img { position: absolute; max-width: none; }
 .vignette {
   position: absolute;
@@ -226,7 +228,7 @@ img { max-width: 100%; }
   background: var(--card2);
   padding: 8px;
 }
-.answer img { width: 40px; height: 40px; object-fit: cover; border-radius: 8px; }
+.answer img, .form-icon { width: 40px; height: 40px; flex: none; }
 .answer span { flex: 1; font-weight: 650; font-size: 15px; }
 .answer kbd, .wide kbd {
   border: 1px solid var(--line);
@@ -251,7 +253,7 @@ img { max-width: 100%; }
   font-size: 13px;
 }
 
-.page { padding: 8px 16px 24px; }
+.page { padding: 8px 16px 24px; flex: 1; min-height: 0; overflow: auto; }
 .page h1 { font-size: 28px; line-height: 1.15; margin: 8px 0; }
 .page h2 { font-size: 20px; margin: 16px 0 8px; }
 .muted { color: var(--muted); }
