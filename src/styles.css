@@ -1,28 +1,56 @@
 :root {
-  --bg: #000000;
-  --card: #1c1c1e;
-  --card2: #2c2c2e;
+  --bg: #02253b;
+  --card: #103553;
+  --card2: #103553;
   --text: #ffffff;
-  --muted: #e5e5ea;
-  --line: #48484a;
-  --tint: #64d2ff;
-  --ok: #30d158;
-  --bad: #ff6961;
-  --focus: #ffe14a;
+  --muted: #babbbd;
+  --line: rgba(255, 255, 255, 0.28);
+  --tint: #43b8df;
+  --pink: #d57bff;
+  --ok: #43b8df;
+  --bad: #ffb4b0;
+  --focus: #ffffff;
   --pad: 16px;
+  --font-display: Termina, Unbounded, "Arial Narrow", sans-serif;
+  --font-body: "Open Sans", "Segoe UI", sans-serif;
   color-scheme: dark;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  font-family: var(--font-body);
   font-size: 17px;
-  line-height: 1.35;
+  line-height: 1.4;
 }
 
 html.large { font-size: 21px; }
 html.contrast {
   --muted: #ffffff;
   --line: #ffffff;
-  --card: #000000;
-  --card2: #000000;
+  --card: #02253b;
+  --card2: #02253b;
 }
+h1, h2, h3, .topbar, .tabs button, .answer span, .primary {
+  font-family: var(--font-display);
+}
+h2 {
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-size: 0.95rem;
+}
+.logo-h { width: 168px; height: auto; display: block; }
+.logo-s { width: 240px; max-width: 100%; height: auto; display: block; margin: 0 auto; }
+.brandbar { display: flex; justify-content: center; padding: 8px 16px 0; }
+.splash {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 12px;
+  padding: 24px 20px 20px;
+  background:
+    linear-gradient(180deg, rgba(2, 37, 59, 0.25) 0%, rgba(2, 37, 59, 0.88) 70%),
+    url("/brand/photos/lizard-island.jpg") center/cover;
+}
+.splash p, .credit-line { color: var(--muted); }
+.hero-photo { width: 100%; height: 140px; object-fit: cover; border-radius: 12px; display: block; }
 html.reduce *, html.reduce *::before, html.reduce *::after {
   animation: none !important;
   transition: none !important;
@@ -71,7 +99,7 @@ img { max-width: 100%; }
 
 .stage {
   min-height: 100%;
-  background: #000;
+  background: #02253b;
 }
 .device { min-height: 100%; }
 .pitch { display: none; }
@@ -85,10 +113,10 @@ img { max-width: 100%; }
     gap: 48px;
     padding: 24px;
     background:
-      radial-gradient(900px 500px at 20% 20%, rgba(10, 80, 110, 0.45), transparent 60%),
-      #041018;
+      linear-gradient(180deg, rgba(2, 37, 59, 0.55), rgba(2, 37, 59, 0.88)),
+      url("/brand/photos/plating-moore-reef.jpg") center/cover;
   }
-  .pitch { display: block; max-width: 280px; color: #f2f7f8; }
+  .pitch { display: block; max-width: 320px; color: #ffffff; }
   .pitch h1 { font-size: 34px; line-height: 1.15; margin: 0 0 8px; font-weight: 700; }
   .pitch p { margin: 0 0 16px; color: #d1d1d6; }
   .pitch canvas { background: #fff; border-radius: 8px; }
@@ -96,7 +124,7 @@ img { max-width: 100%; }
     width: 390px;
     height: min(844px, calc(100dvh - 32px));
     background: #000;
-    border: 12px solid #1a1a1c;
+    border: 12px solid #103553;
     border-radius: 44px;
     box-shadow: 0 24px 80px rgba(0, 0, 0, 0.45), inset 0 0 0 2px #2c2c2e;
     overflow: hidden;
@@ -127,7 +155,7 @@ img { max-width: 100%; }
 .tabs {
   display: flex;
   border-top: 1px solid var(--line);
-  background: rgba(28, 28, 30, 0.86);
+  background: rgba(16, 53, 83, 0.92);
   backdrop-filter: blur(16px);
   padding-bottom: env(safe-area-inset-bottom);
 }
@@ -169,7 +197,7 @@ img { max-width: 100%; }
 .dots i.on { background: var(--tint); }
 .dots i.done { background: var(--ok); }
 
-.viewer { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; background: #000; touch-action: none; }
+.viewer { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; background: #02253b; touch-action: none; }
 .viewer img { position: absolute; max-width: none; }
 .vignette {
   position: absolute;
@@ -209,7 +237,7 @@ img { max-width: 100%; }
   background: var(--card2);
   padding: 8px 12px;
 }
-.primary { background: var(--tint); color: #001018; border: 0; font-weight: 650; width: 100%; }
+.primary { background: var(--tint); color: #02253b; border: 0; font-weight: 700; width: 100%; }
 .ghost { background: transparent; }
 .answers {
   display: grid;

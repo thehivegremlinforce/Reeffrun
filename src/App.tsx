@@ -18,12 +18,12 @@ import {
 import { FormIcon } from "./icons";
 import { About, Board, ChatRoom, Community, Dex, Impact, MapScreen, PointsHelp, Profile, Shape, Store } from "./screens";
 
-type View = "play" | "map" | "dex" | "community" | "profile" | "store" | "board" | "impact" | "points" | "about" | "chat";
+type View = "splash" | "play" | "map" | "dex" | "community" | "profile" | "store" | "board" | "impact" | "points" | "about" | "chat";
 const TABS: View[] = ["play", "map", "dex", "community", "profile"];
 
 function readView(): View {
   const h = location.hash.replace("#", "").split("/")[0];
-  const all: View[] = ["play", "map", "dex", "community", "profile", "store", "board", "impact", "points", "about", "chat"];
+  const all: View[] = ["splash", "play", "map", "dex", "community", "profile", "store", "board", "impact", "points", "about", "chat"];
   return all.includes(h as View) ? (h as View) : "play";
 }
 
@@ -159,17 +159,31 @@ export function App() {
   return (
     <div className="stage">
       <aside className="pitch">
-        <h1>Citizens of the Reef</h1>
-        <p>Label a real reef photo. Help the science.</p>
-        <p className="muted">Seaview Survey photos, CC BY 3.0.</p>
+        <img className="logo-h" src="/brand/logo-horizontal.png" alt="Citizens of the Reef" />
+        <p>Make every citizen a conservationist.</p>
+        <p className="muted">People-powered reef conservation. Label a real survey photo and add to the science.</p>
+        <p className="credit-line">Backdrop: plating coral, Moore Reef. Nicole McLachlan Photography.</p>
       </aside>
       <div className="device">
         <div className="screen">
           <a className="skip" href="#main">Skip to content</a>
           <div className="content" id="main">
-            {!data && <p className="page">Loading a reef photo…</p>}
+            {view === "splash" && (
+              <section className="splash" aria-label="Welcome">
+                <img className="logo-s" src="/brand/logo-stacked.png" alt="Citizens of the Reef" />
+                <h1>Make every citizen a conservationist</h1>
+                <p>Accessible. Impact. Future. Global. Community.</p>
+                <p>Label real Great Barrier Reef photos. Your accurate labels help the science.</p>
+                <button type="button" className="primary" onClick={() => { localStorage.setItem("cor-splash-seen", "1"); go("play"); }}>Start labelling</button>
+                <p className="credit-line">Reef at Lizard Island. Nicole McLachlan for Citizens of the GBR.</p>
+              </section>
+            )}
+            {!data && view !== "splash" && <p className="page">Loading a reef photo…</p>}
             {data && view === "play" && (
               <div className="play">
+                <div className="brandbar">
+                  <img className="logo-h" src="/brand/logo-horizontal.png" alt="Citizens of the Reef" />
+                </div>
                 <div className="topbar">
                   <span>Combo <strong>{save.combo}</strong></span>
                   <span><strong>{save.earned}</strong> pts</span>

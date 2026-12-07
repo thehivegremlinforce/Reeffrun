@@ -463,9 +463,9 @@ export function Store({ save, setSave }: { save: Save; setSave: (s: Save) => voi
         );
       })}
       <h2>Research pledge</h2>
-      <p>Community pledged {total.toLocaleString("en-AU")} points. Includes {DEMO_PLEDGE} demo points.</p>
+      <p>Community pledged {total.toLocaleString("en-AU")} points. Includes {DEMO_PLEDGE} demo points. This is a simulated pledge, not a payment.</p>
       <progress value={Math.min(total, 5000)} max={5000} aria-label="Pledge progress toward 5000 points" />
-      <p><a href="https://www.barrierreef.org/donate" target="_blank" rel="noreferrer">Great Barrier Reef Foundation donations</a> are separate. This app does not convert points into dollars.</p>
+      <p>Donate your focus today at <a href="https://citizensgbr.org" target="_blank" rel="noreferrer">citizensgbr.org</a>. Points in this app are not converted into dollars.</p>
     </div>
   );
 }
@@ -512,7 +512,9 @@ export function Impact({ save, data }: { save: Save; data: Manifest }) {
   return (
     <div className="page">
       <h1>Impact</h1>
-      <p>Your labels: {save.votes.length}. Consensus hits: {save.consensusHits}. Sites opened: {save.explored.length}.</p>
+      <img className="hero-photo" src="/brand/photos/census-moore-reef.jpg" alt="People in the water during a coral census at Moore Reef" />
+      <p className="credit-line">In-water census, Moore Reef. Nicole McLachlan Photography.</p>
+      <p>People-powered reef conservation. Your labels: {save.votes.length}. Consensus hits: {save.consensusHits}. Sites opened: {save.explored.length}.</p>
       <p className="muted">D1 and D7 need a return on a later Melbourne day. Not enough days yet. Counts are from this device only.</p>
       <h2>Coverage balance</h2>
       <table>

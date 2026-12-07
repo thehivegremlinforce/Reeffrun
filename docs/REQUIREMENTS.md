@@ -34,3 +34,5 @@ Status: MVP in progress. Newest requests last.
 20. Push the code to GitHub for another engineer. Skip a live Vercel deploy for now.
 21. Badges, including First Match, and tiered badges with a shape and a label, not colour alone.
 22. The four answers are coral growth forms: Branching, Plating, Mounding, and Other coral. Each has a shape icon. Expert Seaview codes map only when the label states the shape. Non-coral points are left out of this mode. Thin forms may repeat a real expert point marked Demo.
+23. Push the working app to github.com/thehivegremlinforce/citizensofthereef.
+24. Official brand: Abyss #103553 and Deep Sea #02253B backgrounds, Highlight Blue #43B8DF accent, Silvertip and Highlight Pink only as secondary accents. White horizontal logo in the header, white stacked logo on the splash. Termina if installed, otherwise Unbounded, with Open Sans for body. Official photos with photographer credits. Do not use the Brand Stream graphic or the Citizens Gateway artwork.
