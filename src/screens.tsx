@@ -1,6 +1,7 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
+import QRCode from "qrcode";
 import { FormIcon } from "./icons";
 import {
   DEMO_PLEDGE,
@@ -8,11 +9,13 @@ import {
   GROUP_GOAL,
   MENTORS,
   PERSONAL_GOAL,
+  PLACES,
   REGION_LABEL,
   SITE_TARGET,
   FORMS,
   balance,
   coverage,
+  diveCode,
   exportPack,
   featuredSite,
   labelsAt,
@@ -28,6 +31,7 @@ import {
   trust,
   weakestBroad,
   type Booking,
+  type DivePhoto,
   type Manifest,
   type Save,
 } from "./logic";
@@ -495,6 +499,177 @@ export function Board({ save, data }: { save: Save; data: Manifest }) {
         </tbody>
       </table>
       <p className="muted">Personal goal {Math.min(save.weekCorrect, PERSONAL_GOAL)}/{PERSONAL_GOAL} correct this week. Group goal is {GROUP_GOAL} labels on {featuredSite(data).name}.</p>
+    </div>
+  );
+}
+
+function shrinkImage(file: File) {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Could not read that photo."));
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const max = 720;
+        const scale = Math.min(1, max / Math.max(img.width, img.height));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          reject(new Error("Could not prepare that photo."));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL("image/jpeg", 0.72));
+      };
+      img.onerror = () => reject(new Error("Could not open that photo."));
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+export function AdoptReef({ save, setSave }: { save: Save; setSave: (s: Save) => void }) {
+  const code = diveCode(save.id);
+  const [qr, setQr] = useState("");
+  const [placeId, setPlaceId] = useState("gbr");
+  const [location, setLocation] = useState("");
+  const [image, setImage] = useState("");
+  const [fileName, setFileName] = useState("");
+  const [note, setNote] = useState("");
+  const fileRef = useRef<HTMLInputElement>(null);
+  const labels = save.votes.filter((v) => v.mode !== "practice").length;
+  const adopted = PLACES.filter((p) => save.dives.some((d) => d.placeId === p.id));
+
+  useEffect(() => {
+    let live = true;
+    QRCode.toDataURL(`DEMO ${code}. Scuba dive discount. Not a booking. Not a payment.`, {
+      margin: 1,
+      width: 280,
+      color: { dark: "#02253B", light: "#FFFFFF" },
+    }).then((url) => {
+      if (live) setQr(url);
+    }).catch(() => {
+      if (live) setQr("");
+    });
+    return () => {
+      live = false;
+    };
+  }, [code]);
+
+  async function onFile(file: File | undefined) {
+    if (!file) return;
+    setNote("");
+    try {
+      setImage(await shrinkImage(file));
+      setFileName(file.name);
+    } catch (err) {
+      setImage("");
+      setFileName("");
+      setNote(err instanceof Error ? err.message : "Could not open that photo.");
+    }
+  }
+
+  function saveDive() {
+    const where = location.trim();
+    if (!image || !where) {
+      setNote("Add a photo and a location first.");
+      return;
+    }
+    if (save.dives.length >= 8) {
+      setNote("This phone is holding 8 dive photos. Remove one to add another.");
+      return;
+    }
+    const photo: DivePhoto = {
+      id: Math.random().toString(36).slice(2, 10),
+      image,
+      location: where,
+      placeId,
+      at: Date.now(),
+    };
+    setSave({ ...save, dives: [photo, ...save.dives] });
+    setImage("");
+    setFileName("");
+    setLocation("");
+    setNote("Saved on this phone. It has not been sent for review.");
+    if (fileRef.current) fileRef.current.value = "";
+  }
+
+  return (
+    <div className="page">
+      <h1>Adopt a Reef</h1>
+      <p>Keep a reef close. A demo dive code, photos from your last dive, and a clear view of what has actually happened.</p>
+
+      <section className="card qr-card" aria-label="Demo dive discount">
+        <p className="demo-pill">Demo</p>
+        <h2>Next scuba dive</h2>
+        {qr ? <img src={qr} alt={`Demo QR code for ${code}`} /> : <p>Code {code}</p>}
+        <p className="run-code">{code}</p>
+        <p>Show this code for a demo discount on your next scuba dive.</p>
+        <p className="muted">Simulated only. Not a booking. Not a payment. No operator has accepted this code.</p>
+      </section>
+
+      <h2>Your part in the work</h2>
+      <p>You have labelled {labels} survey {labels === 1 ? "point" : "points"} on this phone.{labels > 0 ? ` ${save.goldCorrect} of ${save.goldTotal} gold labels matched the expert.` : " Play is where those labels happen."}</p>
+      {adopted.length > 0 ? (
+        <ul>
+          {adopted.map((p) => <li key={p.id}>{p.name}: {p.area} on the Citizens of the Reef map.</li>)}
+        </ul>
+      ) : (
+        <p className="muted">Name a programme reef with your first photo to see its map area here.</p>
+      )}
+      <p>In 2024, Great Reef Census analysis found citizen scientists labelled branching, plating and boulder coral at about 98% agreement with experts. That is a census result. It is not a score for the photos on this phone.</p>
+
+      <h2>Reef update</h2>
+      {save.dives.length === 0 ? (
+        <p>Add a photo from a recent dive and name where you were. Nothing is counted as restored until a real review exists, so no restored area is shown.</p>
+      ) : (
+        <p>You have {save.dives.length} dive {save.dives.length === 1 ? "photo" : "photos"} saved on this phone{adopted.length ? `, linked to ${adopted.map((p) => p.name).join(", ")}` : ""}. {save.dives.length === 1 ? "It is" : "They are"} waiting here. A census review has not started, so {save.dives.length === 1 ? "it is" : "they are"} not part of a restoration figure.</p>
+      )}
+
+      <h2>Add a dive photo</h2>
+      <p className="muted">Photos stay on this device. They are not uploaded to the census.</p>
+      <input ref={fileRef} className="file-input" type="file" accept="image/*" aria-label="Dive photo" onChange={(e) => onFile(e.target.files?.[0])} />
+      {image && <img className="hero-photo" src={image} alt={fileName || "Dive photo preview"} />}
+      <label>Location
+        <input className="field" value={location} placeholder="Reef, site or bay" onChange={(e) => setLocation(e.target.value.slice(0, 80))} />
+      </label>
+      <label>Programme reef
+        <select className="field" value={placeId} onChange={(e) => setPlaceId(e.target.value)}>
+          {PLACES.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+        </select>
+      </label>
+      <button type="button" className="primary" onClick={saveDive}>Save on this phone</button>
+      {note && <p role="status">{note}</p>}
+
+      <h2>Photo progress</h2>
+      {save.dives.length === 0 && <p className="muted">No dive photos yet.</p>}
+      {save.dives.map((photo) => {
+        const place = PLACES.find((p) => p.id === photo.placeId);
+        const when = new Intl.DateTimeFormat("en-AU", { dateStyle: "medium", timeZone: "Australia/Melbourne" }).format(photo.at);
+        const steps = [
+          { name: "Saved on this phone", done: true },
+          { name: "Location added", done: photo.location.trim().length > 0 },
+          { name: "Sent for review", done: false },
+          { name: "Classified", done: false },
+        ];
+        const finished = steps.filter((s) => s.done).length;
+        return (
+          <article key={photo.id} className="card adopt-photo">
+            <img src={photo.image} alt="" />
+            <div>
+              <strong>{photo.location}</strong>
+              <p className="muted">{place?.name || "Reef"} · {when}</p>
+              <p>{finished} of {steps.length} steps. Classification has not started.</p>
+              <ul className="steps">
+                {steps.map((step) => <li key={step.name} className={step.done ? "done" : "wait"}>{step.name}. {step.done ? "Done" : "Not yet"}</li>)}
+              </ul>
+              <button type="button" className="ghost" onClick={() => setSave({ ...save, dives: save.dives.filter((d) => d.id !== photo.id) })}>Remove</button>
+            </div>
+          </article>
+        );
+      })}
     </div>
   );
 }

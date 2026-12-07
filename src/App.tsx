@@ -4,30 +4,37 @@ import {
   DIVE_MARKS,
   applyAnswer,
   browserStore,
-  buildRound,
+  buildScenes,
   diveMetres,
   diveZone,
+  EXPLORE_GOAL,
   finishRound,
   locationWords,
   markBadgesSeen,
+  PLACE_NOTES,
+  placeById,
+  placeExplore,
   rankOf,
+  REEF_PINS,
+  reefRun,
   roundPlace,
+  zonePath,
   type AnswerOut,
-  type Capture,
   type Manifest,
   type Mode,
   type Question,
   type Save,
+  type Scene,
 } from "./logic";
 import { FormIcon } from "./icons";
-import { About, Board, ChatRoom, Community, Dex, Impact, MapScreen, PointsHelp, Profile, Shape, Store } from "./screens";
+import { About, AdoptReef, Board, ChatRoom, Community, Dex, Impact, MapScreen, PointsHelp, Profile, Shape, Store } from "./screens";
 
-type View = "splash" | "play" | "map" | "dex" | "community" | "profile" | "store" | "board" | "impact" | "points" | "about" | "chat";
-const TABS: View[] = ["play", "map", "dex", "community", "profile"];
+type View = "splash" | "play" | "map" | "dex" | "adopt" | "community" | "profile" | "store" | "board" | "impact" | "points" | "about" | "chat";
+const TABS: View[] = ["play", "map", "dex", "adopt", "community", "profile"];
 
 function readView(): View {
   const h = location.hash.replace("#", "").split("/")[0];
-  const all: View[] = ["splash", "play", "map", "dex", "community", "profile", "store", "board", "impact", "points", "about", "chat"];
+  const all: View[] = ["splash", "play", "map", "dex", "adopt", "community", "profile", "store", "board", "impact", "points", "about", "chat"];
   return all.includes(h as View) ? (h as View) : "play";
 }
 
@@ -38,15 +45,18 @@ export function App() {
   const [chatId, setChatId] = useState("");
   const [mode, setMode] = useState<Mode>("play");
   const [siteId, setSiteId] = useState<string | undefined>();
-  const [round, setRound] = useState<Question[] | null>(null);
-  const [qi, setQi] = useState(0);
+  const [scenes, setScenes] = useState<Scene[] | null>(null);
+  const [si, setSi] = useState(0);
+  const [zoneId, setZoneId] = useState<string | null>(null);
+  const [doneIds, setDoneIds] = useState<string[]>([]);
   const [feedback, setFeedback] = useState<AnswerOut | null>(null);
-  const [capture, setCapture] = useState<Capture | null>(null);
   const [celebrate, setCelebrate] = useState(false);
   const [summary, setSummary] = useState<{ notes: string[]; correct: number; gold: number; labels: number } | null>(null);
   const [toasts, setToasts] = useState<string[]>([]);
-  const [full, setFull] = useState(false);
-  const [zoom, setZoom] = useState(3.4);
+  const [reefRunOpen, setReefRunOpen] = useState(() => sessionStorage.getItem("cor-reef-run") !== "1");
+  const [reefRunStep, setReefRunStep] = useState<"streak" | "pick">("streak");
+  const [divePlace, setDivePlace] = useState<string | null>(null);
+  const [pickedReef, setPickedReef] = useState<string | null>(null);
   const shown = useRef(Date.now());
   const stats = useRef({ correct: 0, gold: 0, labels: 0 });
   const saveRef = useRef(save);
@@ -71,6 +81,18 @@ export function App() {
     root.classList.toggle("reduce", save.settings.reduced || window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   }, [save.settings]);
 
+  function closeReefRun() {
+    sessionStorage.setItem("cor-reef-run", "1");
+    setReefRunOpen(false);
+    setReefRunStep("streak");
+    setPickedReef(null);
+  }
+
+  function beginDive(placeId: string | null) {
+    setDivePlace(placeId);
+    closeReefRun();
+  }
+
   function go(next: string, extra?: string) {
     location.hash = next;
     setView(next as View);
@@ -82,45 +104,57 @@ export function App() {
     stats.current = { correct: 0, gold: 0, labels: 0 };
     setMode(nextMode);
     setSiteId(nextSite);
-    setRound(buildRound(data, saveRef.current, { mode: nextMode, siteId: nextSite }));
-    setQi(0);
+    setScenes(buildScenes(data, saveRef.current, { mode: nextMode, siteId: nextSite }));
+    setSi(0);
+    setZoneId(null);
+    setDoneIds([]);
     setFeedback(null);
-    setCapture(null);
     setCelebrate(false);
     setSummary(null);
-    setFull(false);
     shown.current = Date.now();
     go("play");
   }
 
   useEffect(() => {
-    if (data && !round) start("play");
+    if (data && !scenes) start("play");
     // First round only.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data]);
 
   function choose(id: string) {
-    if (!data || !round || feedback) return;
-    const q = round[qi];
+    const q = scenes?.[si]?.questions.find((item) => item.point.id === zoneId);
+    if (!data || !q || feedback) return;
     const out = applyAnswer(saveRef.current, data, q, id, Date.now() - shown.current, mode);
-    setSave(out.save);
+    const place = divePlace ? placeById(divePlace) : roundPlace(si);
+    const byPlace = { ...(out.save.byPlace || {}) };
+    byPlace[place.id] = (byPlace[place.id] || 0) + 1;
+    let nextSave = { ...out.save, byPlace };
+    if (out.newBadges.length) nextSave = markBadgesSeen(nextSave, out.newBadges.map((b) => b.id));
+    setSave(nextSave);
     setFeedback(out);
     stats.current.labels += 1;
     if (out.gold) stats.current.gold += 1;
     if (out.correct) stats.current.correct += 1;
     if (out.firstMatch) setCelebrate(true);
-    else if (out.capture) setCapture(out.capture);
     const notes = out.newBadges.filter((b) => b.id !== "first-match").map((b) => `${b.tierLabel}: ${b.name}`);
     if (notes.length) setToasts(notes);
-    if (out.newBadges.length) setSave(markBadgesSeen(out.save, out.newBadges.map((b) => b.id)));
   }
 
   function advance() {
-    if (!data || !round) return;
+    const scene = scenes?.[si];
+    const q = scene?.questions.find((item) => item.point.id === zoneId);
+    if (!data || !scenes || !scene || !q) return;
+    const nextDone = [...doneIds, q.point.id];
+    setDoneIds(nextDone);
     setFeedback(null);
-    setCapture(null);
     setCelebrate(false);
-    if (qi + 1 >= round.length) {
+    setZoneId(null);
+    const left = scene.questions.filter((item) => !nextDone.includes(item.point.id));
+    if (left.length) {
+      shown.current = Date.now();
+      return;
+    }
+    if (si + 1 >= scenes.length) {
       const done = finishRound(saveRef.current, mode, data, stats.current);
       setSave(done.save);
       if (done.newBadges.length) {
@@ -130,28 +164,39 @@ export function App() {
       setSummary({ notes: done.notes, ...stats.current });
       return;
     }
-    setQi(qi + 1);
-    setFull(false);
+    setSi(si + 1);
     shown.current = Date.now();
   }
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (view !== "play" || !round || summary) return;
+      if (reefRunOpen) {
+        if (e.key === "Escape" && reefRunStep === "streak") setReefRunStep("pick");
+        return;
+      }
+      if (view !== "play" || !scenes || summary) return;
       if (feedback) {
         if (e.key === "Enter") advance();
         return;
       }
+      const active = scenes[si]?.questions.find((item) => item.point.id === zoneId);
+      if (!active) return;
       const n = Number(e.key);
-      if (n >= 1 && n <= 4) choose(round[qi].options[n - 1]?.id);
+      if (n >= 1 && n <= 4) choose(active.options[n - 1]?.id);
       if (e.key === "5") choose("unsure");
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  const q = round?.[qi];
-  const site = data && q ? data.sites.find((s) => s.id === q.point.siteId) : undefined;
+  const plate = divePlace ? placeById(divePlace) : roundPlace(si);
+  const scene = scenes?.[si];
+  const q = scene?.questions.find((item) => item.point.id === zoneId);
+  const photo = scene?.questions[0];
+  const totalZones = scenes?.reduce((n, item) => n + item.questions.length, 0) ?? 0;
+  const doneCount = doneIds.length + (feedback ? 1 : 0);
+  const metres = totalZones ? diveMetres(doneCount, totalZones) : 0;
+  const site = data && photo ? data.sites.find((s) => s.id === photo.point.siteId) : undefined;
   const rank = rankOf(save.earned);
 
   return (
@@ -183,45 +228,57 @@ export function App() {
                   <img className="logo-h" src="/brand/logo-horizontal.png" alt="Citizens of the Reef" />
                 </div>
                 <div className="topbar">
-                  <span className="stat"><em>Depth</em><strong>{round && q ? diveMetres(feedback ? qi + 1 : qi, round.length) : 0}</strong><span>/ {DIVE_GOAL_M} m</span></span>
+                  <span className="stat"><em>Depth</em><strong>{metres}</strong><span>/ {DIVE_GOAL_M} m</span></span>
                   <span className="stat"><em>Points</em><strong>{save.earned}</strong></span>
                   <span className="stat"><em>Combo</em><strong>{save.combo}</strong></span>
                 </div>
-                {!summary && round && q && (
+                {!summary && scene && photo && (
                   <div className="play-body">
-                    <DiveBar metres={diveMetres(feedback ? qi + 1 : qi, round.length)} />
+                    <DiveBar metres={metres} />
                     <div className="play-main">
                     {!feedback && (
                       <>
-                        <p className="ask">What shape is in the ring?</p>
+                        <p className="ask">{q ? "What shape is this zone?" : "Tap a zone to classify"}</p>
                         <div className="dots" aria-hidden="true">
-                          {round.map((_, n) => <i key={n} className={n < qi ? "done" : n === qi ? "on" : ""} />)}
+                          {scene.questions.map((item) => {
+                            const done = doneIds.includes(item.point.id);
+                            const on = item.point.id === zoneId;
+                            return <i key={item.point.id} className={done ? "done" : on ? "on" : ""} />;
+                          })}
                         </div>
                         {save.tutorialLeft > 0 && mode === "play" && (
-                          <p className="credit">{["Tap the class inside the ring.", "A miss still teaches you.", "Not sure is allowed. No penalty."][3 - save.tutorialLeft] || "Tap the class inside the ring."}
+                          <p className="credit">{["Tap a zone, then choose its shape.", "A miss still teaches you.", "Not sure is allowed. No penalty."][3 - save.tutorialLeft] || "Tap a zone, then choose its shape."}
                             <button type="button" className="ghost" onClick={() => setSave({ ...save, tutorialLeft: 0 })}>Skip tips</button>
                           </p>
                         )}
                       </>
                     )}
                     <div className="stage-photo">
-                      <Viewer src={q.point.image} x={q.point.x} y={q.point.y} full={full} zoom={zoom} alt={`${roundPlace(qi).name}. Survey photo from the Great Barrier Reef. Seaview Survey, CC BY 3.0.`} words={locationWords(q.point.x, q.point.y)} pointId={q.point.id} />
-                      <PlacePlate place={roundPlace(qi)} />
+                      <ZonePhoto
+                        src={scene.image}
+                        questions={scene.questions}
+                        selectedId={zoneId}
+                        doneIds={doneIds}
+                        pending={!!feedback}
+                        alt={`${plate.name}. Survey photo, Seaview Survey, CC BY 3.0.`}
+                        onPick={(id) => { setZoneId(id); shown.current = Date.now(); }}
+                      />
+                      <PlacePlate place={plate} />
                     </div>
-                    <p className="credit">{q.demo ? "Demo repeat of a real expert point. " : ""}{site ? `${site.date} · ` : ""}Seaview Survey, CC BY 3.0</p>
+                    <p className="credit">{scene.questions.some((item) => item.demo) ? "Demo repeat of a real expert point. " : ""}{site ? `${site.date} · ` : ""}Seaview Survey, CC BY 3.0</p>
                     {feedback ? (
                       <div className={feedback.correct === false ? "result miss" : "result"} role="status">
                         <p className="result-score">{feedback.points > 0 ? `+${feedback.points}` : "0"}<span>pts</span></p>
-                        <p className="result-fact">{feedback.correct === false ? `It was ${feedback.actualName}. ` : ""}{feedback.fact}</p>
+                        {feedback.correct === false && <p className="result-note">It was {feedback.actualName}.</p>}
+                        {feedback.correct === null && <p className="result-note">Not sure is fine. There is no penalty.</p>}
+                        <div className="fun-fact">
+                          <p className="fun-fact-label">Fun fact</p>
+                          <p className="result-fact">{feedback.fact}</p>
+                        </div>
                         <button type="button" className="primary" onClick={advance}>Next</button>
                       </div>
-                    ) : (
+                    ) : q ? (
                       <>
-                        <div className="tools">
-                          <button type="button" onClick={() => setFull((v) => !v)}>{full ? "Back to the point" : "Full photo"}</button>
-                          <button type="button" aria-label="Zoom in" onClick={() => setZoom((z) => Math.min(6, z + 0.4))}>+</button>
-                          <button type="button" aria-label="Zoom out" onClick={() => setZoom((z) => Math.max(1.4, z - 0.4))}>−</button>
-                        </div>
                         <div className="answers" role="group" aria-label="Choose a coral shape">
                           {q.options.map((opt, idx) => (
                             <button key={opt.id} type="button" className={`answer tone-${idx}`} onClick={() => choose(opt.id)} aria-label={`Answer ${idx + 1}, ${opt.name}`}>
@@ -233,7 +290,7 @@ export function App() {
                         </div>
                         <button type="button" className="wide" onClick={() => choose("unsure")}>Not sure <kbd>5</kbd></button>
                       </>
-                    )}
+                    ) : null}
                     </div>
                   </div>
                 )}
@@ -247,11 +304,12 @@ export function App() {
                     <button type="button" className="primary" onClick={() => start(mode === "cert" || mode === "practice" || mode === "daily" ? "play" : mode, siteId)}>Dive again</button>
                   </div>
                 )}
-                {!round && <p className="page">No photos in this round.</p>}
+                {scenes && !scenes.length && !summary && <p className="page">No photos in this round.</p>}
               </div>
             )}
             {data && view === "map" && <MapScreen data={data} save={save} onSite={(id) => start("site", id)} />}
             {data && view === "dex" && <Dex data={data} save={save} />}
+            {data && view === "adopt" && <AdoptReef save={save} setSave={setSave} />}
             {data && view === "community" && <Community data={data} save={save} setSave={setSave} go={go} />}
             {data && view === "profile" && <Profile data={data} save={save} setSave={setSave} onMode={(m) => start(m)} go={go} />}
             {data && view === "store" && <Store save={save} setSave={setSave} />}
@@ -268,7 +326,7 @@ export function App() {
             {TABS.map((id) => (
               <button key={id} type="button" aria-current={view === id ? "page" : undefined} onClick={() => go(id)}>
                 <TabIcon name={id} />
-                {id === "dex" ? "Reefdex" : id[0].toUpperCase() + id.slice(1)}
+                {id === "dex" ? "Reefdex" : id === "adopt" ? "Adopt" : id[0].toUpperCase() + id.slice(1)}
               </button>
             ))}
           </nav>
@@ -284,27 +342,137 @@ export function App() {
               <Shape kind="star" />
               <h2 id="first-match">First Match</h2>
               <p>You matched an expert label.</p>
-              <button type="button" className="primary" onClick={() => { setCelebrate(false); if (feedback?.capture) setCapture(feedback.capture); else advance(); }}>Keep going</button>
+              <button type="button" className="primary" onClick={() => setCelebrate(false)}>Keep going</button>
             </div>
           )}
-          {capture && !celebrate && (
-            <div className="sheet" role="dialog" aria-labelledby="catch-title">
-              <div className="grab" />
-              <p>{capture.tier} catch</p>
-              <div className="capture-card">
-                <img src={capture.image} alt="" style={{ objectFit: "none", objectPosition: `${capture.x * 100}% ${capture.y * 100}%` }} />
-                <div>
-                  <h2 id="catch-title">{capture.name}</h2>
-                  <p>{capture.tier} · {capture.site}</p>
-                  <p className="muted">{capture.date} · {capture.region}</p>
-                </div>
-              </div>
-              <p>{capture.more}</p>
-              <p className="muted">{capture.count.toLocaleString("en-AU")} of 186,420 expert points ({(capture.share * 100).toFixed(2)}%). Surveys were swum at about 10 m, plus or minus 2 m. That is the method, not a depth for this photo.</p>
-              <button type="button" className="primary" onClick={advance}>Add to Reefdex</button>
-            </div>
+          {reefRunOpen && view !== "splash" && reefRunStep === "streak" && (
+            <ReefRunSheet run={reefRun(save)} onNext={() => setReefRunStep("pick")} />
+          )}
+          {reefRunOpen && view !== "splash" && reefRunStep === "pick" && (
+            <DivePick save={save} pickedId={pickedReef} onPick={setPickedReef} onConfirm={() => beginDive(pickedReef)} onAnywhere={() => beginDive(null)} />
           )}
         </div>
+      </div>
+    </div>
+  );
+}
+
+function ReefRunSheet({ run, onNext }: { run: ReturnType<typeof reefRun>; onNext: () => void }) {
+  const button = useRef<HTMLButtonElement>(null);
+  const [shown, setShown] = useState(run.days === 0 ? 0 : 0);
+  useEffect(() => {
+    button.current?.focus();
+    if (run.days <= 0 || document.documentElement.classList.contains("reduce")) {
+      setShown(run.days);
+      return;
+    }
+    const start = performance.now();
+    let frame = 0;
+    const tick = (now: number) => {
+      const p = Math.min(1, (now - start) / 720);
+      setShown(Math.round(run.days * (1 - (1 - p) ** 3)));
+      if (p < 1) frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [run.days]);
+  const heading = run.days > 0 ? "Continue your Reef Run" : "Start your Reef Run";
+  const line = run.days === 0
+    ? "Label one coral today and day 1 begins."
+    : run.playedToday
+      ? "You already dived today. The run is still going."
+      : `You are on a ${run.days} day run. One label today keeps it going.`;
+  return (
+    <div className="run-shade">
+      <div className="run-bar" role="dialog" aria-modal="true" aria-labelledby="reef-run-title">
+        <div className="run-orb" aria-hidden="true">
+          <span className="run-ring" />
+          <span className="run-ring run-ring-b" />
+          {Array.from({ length: 7 }, (_, i) => <i key={i} className={`run-bubble b${i}`} />)}
+          <svg className="run-flame" viewBox="0 0 80 96">
+            <path className="flame-outer" d="M40 6c8 14 10 22 8 32 10-6 16-2 18 10 4 18-10 34-26 40-20 8-36-6-34-24 1-14 10-22 14-32 2 10 8 16 12 18C30 34 32 20 40 6z" />
+            <path className="flame-inner" d="M40 34c6 10 6 16 2 24 6 0 12 6 10 14-2 10-12 16-20 12-8-4-10-14-6-22 2-6 6-8 8-14 1 4 3 6 4 6 0-8 0-14 2-20z" />
+          </svg>
+        </div>
+        <p className="run-kicker">Reef Run</p>
+        <h2 id="reef-run-title">{heading}</h2>
+        <p className="run-count">{shown}<span>{run.days === 1 ? "day" : "days"}</span></p>
+        <p className="run-line">{line}</p>
+        <ol className="run-week">
+          {run.week.map((d, i) => (
+            <li key={d.day} className={d.lit ? "lit" : d.today ? "today" : ""} style={{ animationDelay: `${0.35 + i * 0.06}s` }}>
+              <span>{d.label}</span>
+              <i />
+            </li>
+          ))}
+        </ol>
+        <button ref={button} type="button" className="primary" onClick={onNext}>Next</button>
+      </div>
+    </div>
+  );
+}
+
+function DivePick({
+  save, pickedId, onPick, onConfirm, onAnywhere,
+}: {
+  save: Save;
+  pickedId: string | null;
+  onPick: (id: string) => void;
+  onConfirm: () => void;
+  onAnywhere: () => void;
+}) {
+  const picked = pickedId ? placeById(pickedId) : null;
+  const explore = picked ? placeExplore(save, picked.id) : null;
+  return (
+    <div className="run-shade">
+      <div className="dive-pick" role="dialog" aria-modal="true" aria-labelledby="dive-where">
+        <h2 id="dive-where">Where do you want to dive today</h2>
+        <div className="reef-map">
+          <svg className="reef-ocean" viewBox="0 0 100 100" aria-hidden="true">
+            <rect width="100" height="100" fill="#0b4a66" />
+            <g fill="#14506f">
+              <ellipse cx="24" cy="46" rx="9" ry="16" />
+              <ellipse cx="48" cy="40" rx="7" ry="12" />
+              <ellipse cx="70" cy="38" rx="12" ry="10" />
+              <ellipse cx="80" cy="72" rx="7" ry="5" />
+            </g>
+            <g stroke="rgba(255,255,255,0.15)" strokeWidth="0.3">
+              <path d="M0 30h100M0 55h100M0 75h100M30 0v100M60 0v100" />
+            </g>
+          </svg>
+          {REEF_PINS.map((pin) => {
+            const place = placeById(pin.id);
+            const on = pickedId === pin.id;
+            return (
+              <button
+                key={pin.id}
+                type="button"
+                className={on ? "reef-pin on" : "reef-pin"}
+                style={{ left: `${pin.x}%`, top: `${pin.y}%` }}
+                aria-pressed={on}
+                onClick={() => onPick(pin.id)}
+              >
+                <i />
+                <span>{place.name}</span>
+              </button>
+            );
+          })}
+        </div>
+        {picked && explore ? (
+          <div className="reef-tip" role="status">
+            <p className="run-kicker">{picked.kicker}</p>
+            <strong>{picked.name}</strong>
+            <p>{PLACE_NOTES[picked.id]}</p>
+            <p>Map area {picked.area}.</p>
+            <p className="reef-pct"><b>{explore.percent}%</b> explored on this phone</p>
+            <div className="reef-meter" aria-hidden="true"><span style={{ width: `${explore.percent}%` }} /></div>
+            <p className="muted">{explore.labels} of {EXPLORE_GOAL} labels. That goal is on this phone, not a survey of the reef.</p>
+            <button type="button" className="primary" onClick={onConfirm}>Dive here</button>
+          </div>
+        ) : (
+          <p className="reef-hint">Tap a reef to see a few facts, then confirm.</p>
+        )}
+        <button type="button" className="wide anywhere" onClick={onAnywhere}>Take me Anywhere</button>
       </div>
     </div>
   );
@@ -414,37 +582,82 @@ function DiverGlyph() {
   );
 }
 
-function Viewer({
-  src, x, y, full, zoom, alt, words, pointId,
-}: { src: string; x: number; y: number; full: boolean; zoom: number; alt: string; words: string; pointId: string }) {
+const ZONE_TONES = [
+  { fill: "rgba(196, 92, 122, 0.46)", stroke: "#f4c0d0" },
+  { fill: "rgba(56, 140, 196, 0.42)", stroke: "#9fd4f2" },
+  { fill: "rgba(176, 122, 72, 0.5)", stroke: "#f0d0a8" },
+];
+
+function ZonePhoto({
+  src, questions, selectedId, doneIds, pending, alt, onPick,
+}: {
+  src: string;
+  questions: Question[];
+  selectedId: string | null;
+  doneIds: string[];
+  pending: boolean;
+  alt: string;
+  onPick: (id: string) => void;
+}) {
   const box = useRef<HTMLDivElement>(null);
-  const [size, setSize] = useState({ w: 360, h: 320 });
-  const [nat, setNat] = useState({ w: 900, h: 900 });
+  const [nat, setNat] = useState<{ w: number; h: number } | null>(null);
+  const [frame, setFrame] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
   useEffect(() => {
     const el = box.current;
-    if (!el) return;
-    const measure = () => setSize({ w: el.clientWidth, h: Math.max(el.clientHeight, 180) });
-    measure();
-    const ro = new ResizeObserver(measure);
+    if (!el || !nat) return;
+    const fit = () => {
+      const w = el.clientWidth;
+      const h = el.clientHeight;
+      const scale = Math.min(w / nat.w, h / nat.h);
+      const width = nat.w * scale;
+      const height = nat.h * scale;
+      setFrame({ left: (w - width) / 2, top: (h - height) / 2, width, height });
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
-  const contain = Math.min(size.w / nat.w, size.h / nat.h);
-  const cover = Math.max(size.w / nat.w, size.h / nat.h);
-  const scale = full ? contain : Math.max(cover, (size.w * zoom) / nat.w);
-  const dw = nat.w * scale;
-  const dh = nat.h * scale;
-  let left = size.w / 2 - x * dw;
-  let top = size.h / 2 - y * dh;
-  if (!full) {
-    left = Math.min(0, Math.max(size.w - dw, left));
-    top = Math.min(0, Math.max(size.h - dh, top));
-  }
+  }, [nat, src]);
+  const words = questions.map((item, i) => {
+    const done = doneIds.includes(item.point.id) || (pending && item.point.id === selectedId);
+    const state = done ? "classified" : item.point.id === selectedId ? "selected" : "waiting";
+    return `Zone ${i + 1} is ${locationWords(item.point.x, item.point.y)} ${state}.`;
+  }).join(" ");
   return (
-    <div className="viewer" ref={box} data-point={pointId}>
-      <img src={src} alt={alt} style={{ width: dw, height: dh, left, top }} onLoad={(e) => setNat({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })} />
-      {!full && <div className="vignette" aria-hidden="true" />}
-      {!full && <div className="ring" aria-hidden="true" />}
+    <div className="zone-photo" ref={box}>
+      <img src={src} alt={alt} onLoad={(e) => setNat({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })} />
+      {frame && (
+        <svg className="zone-svg" viewBox="0 0 100 100" style={{ left: frame.left, top: frame.top, width: frame.width, height: frame.height }}>
+          {questions.map((item, i) => {
+            const tone = ZONE_TONES[i % ZONE_TONES.length];
+            const done = doneIds.includes(item.point.id) || (pending && item.point.id === selectedId);
+            const selected = item.point.id === selectedId && !done;
+            return (
+              <polygon
+                key={item.point.id}
+                className={done ? "zone done" : selected ? "zone selected" : "zone"}
+                points={zonePath(item.point.x, item.point.y, item.point.id)}
+                fill={selected ? tone.stroke : tone.fill}
+                fillOpacity={selected ? 0.55 : 1}
+                stroke={tone.stroke}
+                strokeWidth={selected ? 1.7 : 1.15}
+                tabIndex={done || pending ? -1 : 0}
+                role="button"
+                aria-pressed={selected}
+                aria-label={`Zone ${i + 1}${done ? ", classified" : selected ? ", selected" : ""}`}
+                onClick={() => { if (!done && !pending) onPick(item.point.id); }}
+                onKeyDown={(e) => {
+                  if (done || pending) return;
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    onPick(item.point.id);
+                  }
+                }}
+              />
+            );
+          })}
+        </svg>
+      )}
       <p className="sr">{words}</p>
     </div>
   );
@@ -467,6 +680,13 @@ function TabIcon({ name }: { name: string }) {
         <rect {...common} x="13.5" y="3" width="7.5" height="7.5" rx="1.5" />
         <rect {...common} x="3" y="13.5" width="7.5" height="7.5" rx="1.5" />
         <rect {...common} x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5" />
+      </svg>
+    );
+  }
+  if (name === "adopt") {
+    return (
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path {...common} d="M12 20s-7-4.4-7-9a4 4 0 017-2 4 4 0 017 2c0 4.6-7 9-7 9z" />
       </svg>
     );
   }

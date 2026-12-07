@@ -118,6 +118,8 @@ export type Save = {
   groupClaimed: boolean;
   sessionLabels: number;
   sessions: { day: string; labels: number; correct: number; gold: number }[];
+  /** Labels on this phone, counted per programme reef the player chose. */
+  byPlace: Record<string, number>;
   lastSeen: number;
   stock: { thongs: number; float: number; hat: number };
   /** Dive photos the player added on this device. Not sent to a server. */
@@ -290,35 +292,26 @@ export function diveZone(metres: number) {
 /** Facts follow the Great Reef Census categories. No invented survey figures. */
 export const FORM_FACTS: Record<string, string[]> = {
   branching: [
-    "Branching coral grows like a tree or antler and is one of the fastest reef builders.",
+    "Branching coral grows like a tree or antler and is one of the fastest reef builders. The branches give fish a place to hide.",
     "Branching corals are a favourite meal for crown-of-thorns starfish, so reefs rich in them need extra care.",
   ],
   plating: [
-    "Table corals can grow extraordinarily fast and often exceed 1 m in diameter.",
-    "Plating corals lie flat like a dinner plate, or a stingray.",
+    "Table corals can grow extraordinarily fast and often exceed 1 m in diameter. The flat top shades the reef underneath, like a roof.",
+    "Plating corals lie flat like a dinner plate, or a stingray. Look for a thin shelf that sticks out from the reef.",
   ],
   mounding: [
-    "Boulder coral grows about 1 cm a year, slow and steady like an old-growth tree.",
+    "Boulder coral grows about 1 cm a year, slow and steady like an old-growth tree. Look for a smooth dome sitting on the reef.",
     "Boulder corals can range from about 50 cm to several metres across. They resist starfish and bleaching better than the fast growers.",
   ],
   "other-coral": [
-    "Other coral is any live coral that is not a clear branch, plate or boulder.",
+    "Other coral is any live coral that is not a clear branch, plate or boulder. If it is alive and none of those shapes fit, this is the one.",
     "Soft corals can look flowy or fuzzy. Other hard corals can look bushy or bumpy.",
   ],
 };
 
-const CHEERS = ["Great job.", "Awesome!", "Nice spot."];
-
-export function identifyFact(pointId: string, formId: string | null, tier: Tier | null, correct: boolean | null) {
-  if (correct === null) return "Not sure is allowed, and it is not a penalty.";
-  const facts = (formId && FORM_FACTS[formId]) || ["Look at the shape inside the ring."];
-  const fact = facts[hash(pointId) % facts.length];
-  if (!correct) return fact;
-  if (tier && tier !== "common" && tier !== "uncommon") {
-    return `Great job. This is one of the rarer corals in these survey labels. ${fact}`;
-  }
-  const cheer = CHEERS[hash(`${pointId}:cheer`) % CHEERS.length];
-  return `${cheer} ${fact}`;
+export function identifyFact(pointId: string, formId: string | null, _tier: Tier | null, _correct: boolean | null) {
+  const facts = (formId && FORM_FACTS[formId]) || ["Match the outline to a branch, a plate, a boulder, or other live coral."];
+  return facts[hash(pointId) % facts.length];
 }
 
 export const FORM_OF: Record<string, string> = {
@@ -390,6 +383,24 @@ function addDays(iso: string, n: number) {
   return dt.toISOString().slice(0, 10);
 }
 
+/** Streak still running today, from labels saved on this device. */
+export function reefRun(s: Save, today = melbourneDay()) {
+  const alive = !!s.lastPlayDay && (
+    s.lastPlayDay === today
+    || s.lastPlayDay === addDays(today, -1)
+    || (s.lastPlayDay === addDays(today, -2) && s.freeze > 0)
+  );
+  const days = alive ? s.dayStreak : 0;
+  const start = alive && s.lastPlayDay ? addDays(s.lastPlayDay, -(Math.max(days, 1) - 1)) : "";
+  const week = Array.from({ length: 7 }, (_, i) => {
+    const day = addDays(today, i - 6);
+    const label = new Intl.DateTimeFormat("en-AU", { weekday: "narrow", timeZone: "UTC" }).format(new Date(`${day}T00:00:00Z`));
+    const lit = !!start && day >= start && day <= (s.lastPlayDay || "");
+    return { day, label, lit, today: day === today };
+  });
+  return { days, playedToday: s.lastPlayDay === today, week };
+}
+
 export function emptySave(): Save {
   return {
     id: Math.random().toString(36).slice(2, 10),
@@ -441,6 +452,7 @@ export function emptySave(): Save {
     groupClaimed: false,
     sessionLabels: 0,
     sessions: [],
+    byPlace: {},
     lastSeen: Date.now(),
     stock: { thongs: 40, float: 25, hat: 30 },
     dives: [],
@@ -469,6 +481,7 @@ export const browserStore: ReefStore = {
         caught: parsed.caught || {},
         weekSite: parsed.weekSite || {},
         dives: parsed.dives || [],
+        byPlace: parsed.byPlace || {},
       };
     } catch {
       return emptySave();
@@ -534,9 +547,41 @@ export const PLACES: Place[] = [
   { id: "gbr", name: "Great Barrier Reef", kicker: "Australia", area: "344,400 km²", theme: "aus" },
 ];
 
-function placeById(id: string) {
+export function placeById(id: string) {
   return PLACES.find((p) => p.id === id) || PLACES[PLACES.length - 1];
 }
+
+/** On-phone dive goal. Not a survey of the reef. */
+export const EXPLORE_GOAL = 10;
+
+export function placeExplore(s: Save, id: string) {
+  const labels = s.byPlace?.[id] || 0;
+  return { labels, percent: Math.min(100, Math.round((labels / EXPLORE_GOAL) * 100)) };
+}
+
+/** Plain geography. Areas stay on the place record. No condition figures. */
+export const PLACE_NOTES: Record<string, string> = {
+  hawaii: "Reefs around the Hawaiian islands. This is a pilot site on the programme map.",
+  palmyra: "A small atoll in the Pacific. This is a pilot site on the programme map.",
+  palau: "Rock islands in Micronesia, on the programme map.",
+  seychelles: "Islands in the Indian Ocean, on the programme map.",
+  "red-sea": "Reefs between Africa and the Arabian Peninsula. This is a pilot site.",
+  caribbean: "Reefs across the Caribbean Sea, on the programme map.",
+  triangle: "The reef region linking Indonesia, Malaysia, Papua New Guinea, the Philippines, Solomon Islands and Timor-Leste. It is the largest area on this map.",
+  gbr: "The reef system off Queensland. Survey photos in Play are from the Seaview Survey on this reef.",
+};
+
+/** Layout pins for the dive picker. Positions are for the phone map, not survey GPS. */
+export const REEF_PINS: { id: string; x: number; y: number }[] = [
+  { id: "caribbean", x: 20, y: 30 },
+  { id: "hawaii", x: 16, y: 62 },
+  { id: "palmyra", x: 36, y: 84 },
+  { id: "red-sea", x: 56, y: 28 },
+  { id: "seychelles", x: 52, y: 62 },
+  { id: "triangle", x: 74, y: 48 },
+  { id: "palau", x: 88, y: 26 },
+  { id: "gbr", x: 78, y: 84 },
+];
 
 function inBox(lat: number, lng: number, south: number, north: number, west: number, east: number) {
   return lat >= south && lat <= north && lng >= west && lng <= east;
@@ -636,7 +681,7 @@ function broadOf(p: Point, taxa: Record<string, Taxon>) {
 export function locationWords(x: number, y: number) {
   const h = x < 0.34 ? "on the left" : x > 0.66 ? "on the right" : "near the middle horizontally";
   const v = y < 0.34 ? "in the upper third" : y > 0.66 ? "in the lower third" : "around the middle vertically";
-  return `The target is ${h}, ${v}. A ring and a plus mark the exact spot.`;
+  return `${h}, ${v}.`;
 }
 
 function topMissed(s: Save) {
@@ -730,6 +775,63 @@ export function buildRound(m: Manifest, s0: Save, opts: { mode: Mode; siteId?: s
     questions.splice(idx, 1);
   }
   return questions.slice(0, count);
+}
+
+export type Scene = { image: string; questions: Question[] };
+
+function spreadZones(pool: Point[], count: number) {
+  const sorted = pool.slice().sort((a, b) => a.x - b.x || a.y - b.y);
+  const picked: Point[] = [];
+  for (const p of sorted) {
+    if (picked.every((k) => Math.hypot(k.x - p.x, k.y - p.y) > 0.16)) picked.push(p);
+    if (picked.length >= count) break;
+  }
+  for (const p of sorted) {
+    if (picked.length >= count) break;
+    if (!picked.some((k) => k.id === p.id)) picked.push(p);
+  }
+  return picked.slice(0, count);
+}
+
+/** Irregular outline around a survey point, in a 0 to 100 photo space. */
+export function zonePath(x: number, y: number, seed: string) {
+  const rng = mulberry32(hash(seed));
+  const n = 11;
+  const pts: string[] = [];
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2;
+    const wobble = 0.58 + rng() * 0.72;
+    const rx = 12 + rng() * 6;
+    const ry = 10 + rng() * 6;
+    const px = Math.min(97, Math.max(3, x * 100 + Math.cos(a) * rx * wobble));
+    const py = Math.min(97, Math.max(3, y * 100 + Math.sin(a) * ry * wobble));
+    pts.push(`${px.toFixed(1)},${py.toFixed(1)}`);
+  }
+  return pts.join(" ");
+}
+
+export function buildScenes(m: Manifest, s0: Save, opts: { mode: Mode; siteId?: string }): Scene[] {
+  const round = buildRound(m, s0, opts);
+  const rng = Math.random;
+  const collect = (min: number) => {
+    const seen = new Set<string>();
+    const scenes: Scene[] = [];
+    for (const q of round) {
+      if (seen.has(q.point.image)) continue;
+      seen.add(q.point.image);
+      const pool = m.points.filter((p) => p.image === q.point.image && p.gold && !!formOf(p.taxonId));
+      const picked = spreadZones(pool, 3);
+      if (picked.length < min) continue;
+      scenes.push({
+        image: q.point.image,
+        questions: picked.map((p) => toQuestion(p, rng, Boolean(q.demo && p.id === q.point.id))),
+      });
+      if (scenes.length >= 4) break;
+    }
+    return scenes;
+  };
+  const scenes = collect(2);
+  return scenes.length ? scenes : collect(1);
 }
 
 function addPoints(s: Save, amount: number, reason: string, siteId?: string): Save {
