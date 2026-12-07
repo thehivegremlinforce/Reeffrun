@@ -120,7 +120,22 @@ export type Save = {
   sessions: { day: string; labels: number; correct: number; gold: number }[];
   lastSeen: number;
   stock: { thongs: number; float: number; hat: number };
+  /** Dive photos the player added on this device. Not sent to a server. */
+  dives: DivePhoto[];
 };
+
+export type DivePhoto = {
+  id: string;
+  image: string;
+  location: string;
+  placeId: string;
+  at: number;
+};
+
+export function diveCode(id: string) {
+  const tail = (id || "reef").replace(/[^a-z0-9]/gi, "").slice(0, 4).toUpperCase();
+  return `REEF-${tail || "REEF"}`;
+}
 
 export type QOption = { id: string; name: string; crop: string; broad: string };
 export type Question = {
@@ -166,6 +181,8 @@ export type AnswerOut = {
   correct: boolean | null;
   gold: boolean;
   tip: string;
+  /** Short celebration or teaching line about the coral just classified. */
+  fact: string;
   more: string;
   actualName: string;
   capture: Capture | null;
@@ -243,9 +260,66 @@ export const SHORT: Record<string, string> = {
 export const FORMS: { id: string; name: string; tip: string }[] = [
   { id: "branching", name: "Branching", tip: "Branches like a tree or antler." },
   { id: "plating", name: "Plating", tip: "Flat plates, tables or tiered sheets." },
-  { id: "mounding", name: "Mounding", tip: "A dome, boulder or massive mound." },
-  { id: "other-coral", name: "Other coral", tip: "Coral, but not a clear branch, plate or mound." },
+  { id: "mounding", name: "Boulder", tip: "A dome or boulder. Also called mounding or massive coral." },
+  { id: "other-coral", name: "Other coral", tip: "Coral, but not a clear branch, plate or boulder." },
 ];
+
+/** One round of labels. The bar is game progress. Survey photos were swum near 10 m. */
+export const DIVE_GOAL_M = 30;
+
+export const DIVE_MARKS: { metres: number; label: string }[] = [
+  { metres: 0, label: "Surface" },
+  { metres: 10, label: "Survey depth" },
+  { metres: 20, label: "Light fades" },
+  { metres: 30, label: "Drop-off" },
+];
+
+export function diveMetres(done: number, total: number) {
+  if (total <= 0) return 0;
+  return Math.round((Math.min(Math.max(done, 0), total) / total) * DIVE_GOAL_M);
+}
+
+export function diveZone(metres: number) {
+  if (metres >= DIVE_GOAL_M) return "Drop-off";
+  if (metres >= 20) return "Light fades";
+  if (metres >= 10) return "Survey depth";
+  if (metres > 0) return "Sunlit water";
+  return "Surface";
+}
+
+/** Facts follow the Great Reef Census categories. No invented survey figures. */
+export const FORM_FACTS: Record<string, string[]> = {
+  branching: [
+    "Branching coral grows like a tree or antler and is one of the fastest reef builders.",
+    "Branching corals are a favourite meal for crown-of-thorns starfish, so reefs rich in them need extra care.",
+  ],
+  plating: [
+    "Table corals can grow extraordinarily fast and often exceed 1 m in diameter.",
+    "Plating corals lie flat like a dinner plate, or a stingray.",
+  ],
+  mounding: [
+    "Boulder coral grows about 1 cm a year, slow and steady like an old-growth tree.",
+    "Boulder corals can range from about 50 cm to several metres across. They resist starfish and bleaching better than the fast growers.",
+  ],
+  "other-coral": [
+    "Other coral is any live coral that is not a clear branch, plate or boulder.",
+    "Soft corals can look flowy or fuzzy. Other hard corals can look bushy or bumpy.",
+  ],
+};
+
+const CHEERS = ["Great job.", "Awesome!", "Nice spot."];
+
+export function identifyFact(pointId: string, formId: string | null, tier: Tier | null, correct: boolean | null) {
+  if (correct === null) return "Not sure is allowed, and it is not a penalty.";
+  const facts = (formId && FORM_FACTS[formId]) || ["Look at the shape inside the ring."];
+  const fact = facts[hash(pointId) % facts.length];
+  if (!correct) return fact;
+  if (tier && tier !== "common" && tier !== "uncommon") {
+    return `Great job. This is one of the rarer corals in these survey labels. ${fact}`;
+  }
+  const cheer = CHEERS[hash(`${pointId}:cheer`) % CHEERS.length];
+  return `${cheer} ${fact}`;
+}
 
 export const FORM_OF: Record<string, string> = {
   "ACR-BRA": "branching",
@@ -369,6 +443,7 @@ export function emptySave(): Save {
     sessions: [],
     lastSeen: Date.now(),
     stock: { thongs: 40, float: 25, hat: 30 },
+    dives: [],
   };
 }
 
@@ -393,6 +468,7 @@ export const browserStore: ReefStore = {
         confusion: parsed.confusion || {},
         caught: parsed.caught || {},
         weekSite: parsed.weekSite || {},
+        dives: parsed.dives || [],
       };
     } catch {
       return emptySave();
@@ -436,6 +512,54 @@ export function trust(s: Save) {
 export function siteLabel(site: Site) {
   if (site.named && site.distanceKm != null) return `Near ${site.name} (${site.distanceKm} km)`;
   return site.name;
+}
+
+export function reefTitle(site: Site) {
+  if (site.named) return site.name;
+  const region = REGION_LABEL[site.region] || "Reef";
+  return `${region} survey`;
+}
+
+/** Programme reefs from the Citizens of the Reef world map. Areas are that map, not Seaview cover. */
+export type Place = { id: string; name: string; kicker: string; area: string; theme: string };
+
+export const PLACES: Place[] = [
+  { id: "hawaii", name: "Hawaii Reef", kicker: "Hawaii · Pilot site", area: "14,000 km²", theme: "hawaii" },
+  { id: "palmyra", name: "Palmyra Atoll", kicker: "Pacific · Pilot site", area: "22 km²", theme: "palmyra" },
+  { id: "palau", name: "Palau", kicker: "Micronesia", area: "458 km²", theme: "palau" },
+  { id: "seychelles", name: "Seychelles Reef", kicker: "Indian Ocean", area: "1,690 km²", theme: "seychelles" },
+  { id: "red-sea", name: "Red Sea Reefs", kicker: "Red Sea · Pilot site", area: "17,400 km²", theme: "red-sea" },
+  { id: "caribbean", name: "Caribbean Reefs", kicker: "Caribbean", area: "50,000 km²", theme: "caribbean" },
+  { id: "triangle", name: "Coral Triangle", kicker: "Indo-Pacific", area: "6,000,000 km²", theme: "triangle" },
+  { id: "gbr", name: "Great Barrier Reef", kicker: "Australia", area: "344,400 km²", theme: "aus" },
+];
+
+function placeById(id: string) {
+  return PLACES.find((p) => p.id === id) || PLACES[PLACES.length - 1];
+}
+
+function inBox(lat: number, lng: number, south: number, north: number, west: number, east: number) {
+  return lat >= south && lat <= north && lng >= west && lng <= east;
+}
+
+/** Prototype labels walk the programme reefs as the player moves through a round. */
+export function roundPlace(index: number): Place {
+  const n = PLACES.length;
+  const i = ((index % n) + n) % n;
+  return PLACES[i];
+}
+
+export function placeFor(site: Site): Place {
+  const { lat, lng } = site;
+  if (inBox(lat, lng, 18.5, 22.5, -160.5, -154.5)) return placeById("hawaii");
+  if (inBox(lat, lng, 5.8, 6.0, -162.2, -161.9)) return placeById("palmyra");
+  if (inBox(lat, lng, 2.5, 8.5, 131, 135)) return placeById("palau");
+  if (inBox(lat, lng, -10.5, -3.5, 45, 57)) return placeById("seychelles");
+  if (inBox(lat, lng, 12, 30, 32, 44)) return placeById("red-sea");
+  if (inBox(lat, lng, 8, 28, -90, -59)) return placeById("caribbean");
+  if (inBox(lat, lng, -28, -9, 142, 155)) return placeById("gbr");
+  if (inBox(lat, lng, -15, 20, 95, 150)) return placeById("triangle");
+  return placeById("gbr");
 }
 
 export function featuredSite(m: Manifest) {
@@ -900,6 +1024,7 @@ export function applyAnswer(s0: Save, m: Manifest, q: Question, choice: string, 
     correct,
     gold,
     tip: tipForm?.tip || "Look at the shape inside the ring.",
+    fact: identifyFact(q.point.id, q.correctId, taxon?.tier ?? null, correct),
     more: taxon ? `Expert label: ${taxon.name}. ${taxon.more}` : "",
     actualName: actual,
     capture: scored ? capture : null,

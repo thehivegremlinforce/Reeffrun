@@ -1,6 +1,6 @@
 # Citizens of the Reef
 
-A phone-shaped web game. Players look at real Great Barrier Reef photo-quadrats and choose a coral growth form: Branching, Plating, Mounding, or Other coral.
+A phone-shaped web game. Players look at real Great Barrier Reef photo-quadrats and choose a coral growth form: Branching, Plating, Boulder, or Other coral. Boulder is the census name for mounding coral. Each label sinks a dive bar toward a 30 m drop-off and shows a short fact.
 
 Photos and expert labels are from the Seaview Survey Photo-quadrat dataset (González-Rivero et al. 2020, Scientific Data, CC BY 3.0).
 
@@ -49,7 +49,7 @@ Progress is stored in the browser under `cor-reef-v1`. There is no password and 
 | --- | --- |
 | Branching | ACR-BRA, ACR-HIP, POR-BRA |
 | Plating | ACR-PE, ACR-TCD |
-| Mounding | FAV-MUS, POR-MASS |
+| Boulder (mounding) | FAV-MUS, POR-MASS |
 | Other coral | ACR-OTH, OTH-HC, POCI, POR-ENC |
 
 POR-ENC is encrusting Porites (for example P. lichen), not a table, so it stays in Other coral. Pocilloporidae is a family, not one shape, so it is Other coral too. Codes for algae, sand and soft coral are left out.
